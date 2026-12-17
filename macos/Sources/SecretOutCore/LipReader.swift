@@ -15,6 +15,8 @@ public final class LipReader {
 
     /// crops: [T] grayscale 96x96 patches (row-major, UInt8).
     public func logProbs(crops: [[UInt8]], frames: Int) -> [Float] {
+        // The exported position table covers 500 frames (20 s at 25 fps).
+        let frames = min(frames, 500)
         // 96x96 -> centre 88x88 -> normalize.
         var input = [Float](repeating: 0, count: frames * 88 * 88)
         for t in 0..<frames {

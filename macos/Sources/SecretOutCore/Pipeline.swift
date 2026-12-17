@@ -7,10 +7,12 @@ public final class LipPipeline {
     public struct Config {
         public var onThreshold: Double = 0.012
         public var offThreshold: Double = 0.005
-        public var minOpen: Double = 0.04
+        public var minOpen: Double = 0.4
         public var maxSegment: Double = 10
+        public var hangover: Double = 0.35
         public var partialInterval: Double = 0.8
         public var useTTA = true
+        public var refineMouth = true
         public var threads: Int32 = 0
         public init() {}
     }
@@ -25,6 +27,7 @@ public final class LipPipeline {
     private var lastPartialTs: Double = -1e9
     private var partialQueued = false
     private var faceSeen = false
+    private var lastAperture: Double = 0
 
     /// Called on the decode queue with each finalized sentence.
     public var onFinal: ((String) -> Void)?
@@ -41,10 +44,17 @@ public final class LipPipeline {
         self.config = config
         let aligner = MouthAligner()
         self.stream = StreamingAligner(aligner: aligner)
+        if config.refineMouth {
+            let refiner = MouthRefiner()
+            self.stream.mouthRefiner = { warped, expected in
+                refiner.refine(warped: warped, expected: expected)
+            }
+        }
         self.segmenter = SpeechSegmenter(
             onThreshold: config.onThreshold,
             offThreshold: config.offThreshold,
             minOpen: config.minOpen,
+            hangover: config.hangover,
             maxSegment: config.maxSegment
         )
         self.reader = LipReader(modelPath: modelPath, tokensPath: tokensPath, threads: config.threads)
@@ -53,9 +63,12 @@ public final class LipPipeline {
     public func process(_ pixelBuffer: CVPixelBuffer, ts: Double) {
         let reading = tracker.process(pixelBuffer)
         faceSeen = reading != nil
+        if let reading { lastAperture = reading.aperture }
         let gray = grayFrame(from: pixelBuffer)
         let stable = reading?.stable
-        let aperture = reading?.aperture ?? 0
+        // Hold the last aperture through detection dropouts: an open mouth
+        // should not end a segment just because the face was briefly lost.
+        let aperture = reading?.aperture ?? lastAperture
         for (aTs, patch, aAperture) in stream.push(gray: gray, ts: ts, landmarks: stable, aperture: aperture) {
             guard let patch else { continue }
             if let seg = segmenter.update(ts: aTs, aperture: aAperture, patch: patch) {

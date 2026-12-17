@@ -10,6 +10,8 @@ struct Options {
     var models = "models"
     var useTTA = true
     var maxSegment = 10.0
+    var hangover = 0.35
+    var dumpCrops: String?
 }
 
 var opts = Options()
@@ -20,6 +22,8 @@ while !args.isEmpty {
     case "--models": opts.models = args.removeFirst()
     case "--no-tta": opts.useTTA = false
     case "--max-segment": opts.maxSegment = Double(args.removeFirst()) ?? 10
+    case "--hangover": opts.hangover = Double(args.removeFirst()) ?? 0.35
+    case "--dump-crops": opts.dumpCrops = args.removeFirst()
     default:
         FileHandle.standardError.write("unknown option\n".data(using: .utf8)!)
         exit(2)
@@ -48,6 +52,7 @@ reader.startReading()
 var config = LipPipeline.Config()
 config.useTTA = opts.useTTA
 config.maxSegment = opts.maxSegment
+config.hangover = opts.hangover
 config.partialInterval = 0
 let pipeline = LipPipeline(modelPath: modelPath, tokensPath: tokensPath, config: config)
 var lineCount = 0
@@ -55,6 +60,14 @@ pipeline.onFinal = { text in
     lineCount += 1
     print("[\(lineCount)] \(text)")
     fflush(stdout)
+}
+var dumpHandle: FileHandle?
+if let dumpCrops = opts.dumpCrops {
+    FileManager.default.createFile(atPath: dumpCrops, contents: nil)
+    dumpHandle = FileHandle(forWritingAtPath: dumpCrops)
+    pipeline.onMouthPatch = { patch in
+        if let patch { dumpHandle?.write(Data(patch)) }
+    }
 }
 
 let fps = track.nominalFrameRate > 0 ? Double(track.nominalFrameRate) : 25

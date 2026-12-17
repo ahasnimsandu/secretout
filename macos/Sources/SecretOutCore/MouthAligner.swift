@@ -116,6 +116,8 @@ public final class StreamingAligner {
     let aligner: MouthAligner
     var pending: [Pending] = []
     var lastValid: [SIMD2<Double>]?
+    /// Optional second-pass mouth-centre refinement on the warped face.
+    public var mouthRefiner: ((GrayFrame, SIMD2<Double>) -> SIMD2<Double>?)?
 
     public init(aligner: MouthAligner) {
         self.aligner = aligner
@@ -166,6 +168,12 @@ public final class StreamingAligner {
         guard let (warped, transformed) = aligner.warp(gray: item.gray, landmarks: smoothed) else {
             return (item.ts, nil, item.aperture)
         }
-        return (item.ts, aligner.cutMouthPatch(warped, transformed: transformed), item.aperture)
+        var centre = transformed[3]
+        if let mouthRefiner, let refined = mouthRefiner(warped, centre) {
+            centre = refined
+        }
+        var adjusted = transformed
+        adjusted[3] = centre
+        return (item.ts, aligner.cutMouthPatch(warped, transformed: adjusted), item.aperture)
     }
 }

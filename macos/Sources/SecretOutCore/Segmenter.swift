@@ -18,10 +18,14 @@ public final class SpeechSegmenter {
 
     private var buffer: [Item] = []
     private var historySec: Double
-    private var prevAperture: Double?
+    private var calibrationSec: Double = 3.0
+    private var minRange: Double = 0.008
+    private var calib: [(Double, Double)] = []
+    private var prevOpen: Double?
     private var deltas: [(Double, Double)] = []
     private var activityWindow: Double
     public private(set) var activity: Double = 0
+    public private(set) var openness: Double = 0
     public private(set) var speaking = false
     private var segStart: Double = 0
     private var lastActive: Double = 0
@@ -31,10 +35,10 @@ public final class SpeechSegmenter {
     public init(
         historySec: Double = 15,
         activityWindow: Double = 0.30,
-        onThreshold: Double = 0.012,
-        offThreshold: Double = 0.005,
-        minOpen: Double = 0.04,
-        minSpeech: Double = 0.45,
+        onThreshold: Double = 0.12,
+        offThreshold: Double = 0.045,
+        minOpen: Double = 0.4,
+        minSpeech: Double = 0.30,
         hangover: Double = 0.35,
         preroll: Double = 0.40,
         postroll: Double = 0.25,
@@ -59,8 +63,23 @@ public final class SpeechSegmenter {
         while let first = buffer.first, ts - first.ts > historySec {
             buffer.removeFirst()
         }
-        let delta = prevAperture.map { abs(aperture - $0) } ?? 0
-        prevAperture = aperture
+        // Local dynamic range -> scale-invariant openness.
+        calib.append((ts, aperture))
+        while let first = calib.first, ts - first.0 > calibrationSec {
+            calib.removeFirst()
+        }
+        let values = calib.map(\.1).sorted()
+        var low = 0.0
+        var high = 1.0
+        if values.count >= 8 {
+            low = values[Int(Double(values.count - 1) * 0.10)]
+            high = values[Int(Double(values.count - 1) * 0.90)]
+        }
+        let span = high - low
+        openness = span < minRange ? 0 : min(max((aperture - low) / span, 0), 1.5)
+
+        let delta = prevOpen.map { abs(openness - $0) } ?? 0
+        prevOpen = openness
         deltas.append((ts, delta))
         while let first = deltas.first, ts - first.0 > activityWindow {
             deltas.removeFirst()
@@ -68,16 +87,16 @@ public final class SpeechSegmenter {
         activity = deltas.isEmpty ? 0 : deltas.map(\.1).reduce(0, +) / Double(deltas.count)
 
         if !speaking {
-            if activity > onThreshold && aperture > minOpen * 0.5 {
+            if activity > onThreshold && openness > minOpen {
                 speaking = true
                 segStart = ts
                 lastActive = ts
-                maxOpenInSeg = aperture
+                maxOpenInSeg = openness
             }
             return nil
         }
-        maxOpenInSeg = max(maxOpenInSeg, aperture)
-        if activity > offThreshold || aperture > minOpen {
+        maxOpenInSeg = max(maxOpenInSeg, openness)
+        if activity > offThreshold || openness > minOpen {
             lastActive = ts
         }
         let longEnough = ts - segStart >= maxSegment
