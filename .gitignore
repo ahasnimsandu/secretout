@@ -1,0 +1,11 @@
+.venv*/
+__pycache__/
+*.pyc
+models/
+test_data/
+transcripts/
+dist/
+vendor/
+macos/.build/
+macos/AppIcon.iconset/
+.DS_Store
