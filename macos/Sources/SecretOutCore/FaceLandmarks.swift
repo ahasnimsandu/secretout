@@ -8,6 +8,8 @@ public struct FaceReading {
     public var stable: [SIMD2<Double>]
     /// Mouth openness normalized by mouth width.
     public var aperture: Double
+    /// Mouth width in pixels (camera-distance proxy).
+    public var mouthWidth: Double
 }
 
 /// Face landmark detection with Apple's Vision framework.
@@ -108,7 +110,7 @@ public final class FaceTracker {
             height: box.height * h / scale
         )
         return Detection(
-            reading: FaceReading(stable: [eyes[0], eyes[1], noseTip, mouth], aperture: aperture),
+            reading: FaceReading(stable: [eyes[0], eyes[1], noseTip, mouth], aperture: aperture, mouthWidth: mouthWidth),
             box: boxPx,
             mouthWidth: CGFloat(mouthWidth)
         )

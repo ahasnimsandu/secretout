@@ -29,14 +29,16 @@ public final class LipPipeline {
     private var faceSeen = false
     private var lastAperture: Double = 0
 
-    /// Called on the decode queue with each finalized sentence.
-    public var onFinal: ((String) -> Void)?
+    /// Called on the decode queue with each finalized sentence and its confidence.
+    public var onFinal: ((String, Float) -> Void)?
     /// Called on the decode queue with in-progress text while someone speaks.
     public var onPartial: ((String) -> Void)?
     /// Called per processed frame with the latest mouth patch (on the caller's thread).
     public var onMouthPatch: (([UInt8]?) -> Void)?
     /// Called per processed frame with speech-activity state (caller's thread).
     public var onActivity: ((_ speaking: Bool, _ activity: Double, _ faceFound: Bool) -> Void)?
+    /// Called per processed frame with a camera-setup hint, or nil when fine.
+    public var onQuality: ((String?) -> Void)?
     /// Called on the decode queue after each inference with the elapsed time.
     public var onInferenceTime: ((Double) -> Void)?
 
@@ -69,8 +71,10 @@ public final class LipPipeline {
         // Hold the last aperture through detection dropouts: an open mouth
         // should not end a segment just because the face was briefly lost.
         let aperture = reading?.aperture ?? lastAperture
+        var latestPatch: [UInt8]?
         for (aTs, patch, aAperture) in stream.push(gray: gray, ts: ts, landmarks: stable, aperture: aperture) {
             guard let patch else { continue }
+            latestPatch = patch
             if let seg = segmenter.update(ts: aTs, aperture: aAperture, patch: patch) {
                 submitFinal(seg)
             }
@@ -78,6 +82,24 @@ public final class LipPipeline {
         }
         maybePartial(ts)
         onActivity?(segmenter.speaking, segmenter.activity, faceSeen)
+        onQuality?(qualityHint(reading: reading, patch: latestPatch))
+    }
+
+    /// Actionable hints for bad camera setups - the dominant real-world
+    /// accuracy factor.
+    private func qualityHint(reading: FaceReading?, patch: [UInt8]?) -> String? {
+        guard let reading else { return nil }
+        if reading.mouthWidth < 45 { return "Move closer to the camera" }
+        if let patch {
+            let n = Double(patch.count)
+            let mean = patch.reduce(0) { $0 + Double($1) } / n
+            let variance = patch.reduce(0) { $0 + pow(Double($1) - mean, 2) } / n
+            let std = variance.squareRoot()
+            if mean < 40 { return "Too dark - add light" }
+            if mean > 225 { return "Too bright - avoid strong backlight" }
+            if std < 16 { return "Low contrast - clean the lens or add light" }
+        }
+        return nil
     }
 
     private func submitFinal(_ segment: (Double, Double)) {
@@ -88,14 +110,15 @@ public final class LipPipeline {
         decodeQueue.async { [weak self] in
             guard let self else { return }
             let start = Date()
-            let result: String
+            let result: (text: String, confidence: Float)
             if self.config.useTTA {
-                result = self.reader.transcribeWithTTA(crops: crops).text
+                let best = self.reader.transcribeWithTTA(crops: crops)
+                result = (best.text, best.confidence)
             } else {
-                result = self.reader.transcribe(crops: crops)
+                result = self.reader.transcribeWithConfidence(crops: crops)
             }
             self.onInferenceTime?(Date().timeIntervalSince(start))
-            if !result.isEmpty { self.onFinal?(result) }
+            if !result.text.isEmpty { self.onFinal?(result.text, result.confidence) }
         }
     }
 

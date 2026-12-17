@@ -5,8 +5,14 @@ import SecretOutCore
 
 /// Owns the camera session and drives the lip-reading pipeline.
 final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    struct TranscriptLine: Identifiable {
+        let id = UUID()
+        let text: String
+        let confidence: Float
+    }
+
     @Published var running = false
-    @Published var transcript: [String] = []
+    @Published var transcript: [TranscriptLine] = []
     @Published var partial = ""
     @Published var speaking = false
     @Published var activity: Double = 0
@@ -14,6 +20,7 @@ final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutp
     @Published var inferenceMs: Double?
     @Published var mouthImage: CGImage?
     @Published var speakAloud = false
+    @Published var qualityHint: String?
     @Published var status = "ready"
 
     let session = AVCaptureSession()
@@ -66,10 +73,10 @@ final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutp
         }
         let config = LipPipeline.Config()
         pipeline = LipPipeline(modelPath: onnx, tokensPath: tokens, config: config)
-        pipeline?.onFinal = { [weak self] text in
+        pipeline?.onFinal = { [weak self] text, confidence in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.transcript.append(text)
+                self.transcript.append(TranscriptLine(text: text, confidence: confidence))
                 self.partial = ""
                 if self.speakAloud {
                     let utterance = AVSpeechUtterance(string: text)
@@ -90,6 +97,9 @@ final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutp
                 self?.activity = activity
                 self?.faceFound = faceFound
             }
+        }
+        pipeline?.onQuality = { [weak self] hint in
+            DispatchQueue.main.async { self?.qualityHint = hint }
         }
         pipeline?.onMouthPatch = { [weak self] patch in
             guard let patch else { return }
@@ -146,7 +156,7 @@ final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutp
     }
 
     func transcriptText() -> String {
-        transcript.joined(separator: "\n")
+        transcript.map(\.text).joined(separator: "\n")
     }
 
     func copyTranscript() {

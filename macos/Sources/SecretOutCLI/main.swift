@@ -56,7 +56,7 @@ config.hangover = opts.hangover
 config.partialInterval = 0
 let pipeline = LipPipeline(modelPath: modelPath, tokensPath: tokensPath, config: config)
 var lineCount = 0
-pipeline.onFinal = { text in
+pipeline.onFinal = { text, _ in
     lineCount += 1
     print("[\(lineCount)] \(text)")
     fflush(stdout)

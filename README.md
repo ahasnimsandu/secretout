@@ -95,6 +95,26 @@ including a degraded 320x240 "cheap webcam" condition:
 The LRS3 benchmark numbers (~28%) are for studio-quality TED/BBC footage;
 real-world webcams are much harder. Treat SecretOut as an assistive tool.
 
+## Accuracy in the real world - honestly
+
+The model's LRS3 benchmark (~28% WER) is studio TED/BBC footage. On ordinary
+webcam video we measured 60-75% WER. Experiments that did **not** move the
+needle (documented so nobody repeats them): CTC beam search with a word
+unigram LM, crop-shift log-prob ensembling, contrast variants. The errors are
+model-capability limited, not alignment limited.
+
+What does help, and is built in:
+
+- a good camera setup (the app now shows live hints: move closer / add light /
+  low contrast)
+- confidence marking: low-confidence lines are shown gray + italic instead of
+  being silently committed
+- scale-adaptive segmentation, small-face refinement and upscale-retry
+  detection (see above)
+
+To go significantly beyond this you need a bigger VSR model (AV-HuBERT large,
+VSP-LLM...) trained on far more data - these are GB-scale downloads.
+
 ## Limitations
 
 - English only; the model was trained on TED/BBC-style footage.

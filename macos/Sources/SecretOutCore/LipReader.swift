@@ -37,25 +37,38 @@ public final class LipReader {
         return decode(logProbs(crops: crops, frames: crops.count))
     }
 
+    public func transcribeWithConfidence(crops: [[UInt8]]) -> (text: String, confidence: Float) {
+        guard !crops.isEmpty else { return ("", 0) }
+        return decodeWithConfidence(logProbs(crops: crops, frames: crops.count))
+    }
+
     public func decode(_ logProbs: [Float]) -> String {
+        decodeWithConfidence(logProbs).text
+    }
+
+    /// Greedy decode plus the weakest token probability (a confidence proxy).
+    public func decodeWithConfidence(_ logProbs: [Float]) -> (text: String, confidence: Float) {
         let eos = vocabSize - 1
         var text = ""
         var prev: Int32 = -1
-        var best: Float = 0
-        var bestIndex: Int32 = -1
+        var minProb: Float = 1
         for t in stride(from: 0, to: logProbs.count, by: vocabSize) {
-            best = -.infinity
-            bestIndex = -1
-            for i in 0..<vocabSize where logProbs[t + i] > best {
-                best = logProbs[t + i]
-                bestIndex = Int32(i)
+            var maxV = -Float.infinity
+            var bestIndex: Int32 = -1
+            for i in 0..<vocabSize {
+                let v = logProbs[t + i]
+                if v > maxV { maxV = v; bestIndex = Int32(i) }
             }
+            var denom: Float = 0
+            for i in 0..<vocabSize { denom += expf(logProbs[t + i] - maxV) }
+            let prob = 1 / denom
             if bestIndex != prev && bestIndex != 0 && Int(bestIndex) != eos {
                 text += vocab[Int(bestIndex)]
+                minProb = min(minProb, prob)
             }
             prev = bestIndex
         }
-        return text.replacingOccurrences(of: "▁", with: " ").trimmingCharacters(in: .whitespaces)
+        return (text.replacingOccurrences(of: "▁", with: " ").trimmingCharacters(in: .whitespaces), minProb)
     }
 
     /// Mean probability of the argmax path on non-blank frames.

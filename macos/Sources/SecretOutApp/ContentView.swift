@@ -77,9 +77,11 @@ struct ContentView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(camera.transcript.enumerated()), id: \.offset) { _, line in
-                            Text(line)
+                        ForEach(camera.transcript) { line in
+                            Text(line.text)
                                 .font(.system(.body, design: .monospaced))
+                                .foregroundStyle(line.confidence >= 0.5 ? Color.primary : Color.secondary)
+                                .italic(line.confidence < 0.5)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -139,6 +141,10 @@ struct ContentView: View {
             if let ms = camera.inferenceMs {
                 Text(String(format: "inference %.0f ms", ms))
                     .foregroundStyle(.secondary)
+            }
+            if let hint = camera.qualityHint {
+                Label(hint, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
             }
             Spacer()
             Text(camera.status)
